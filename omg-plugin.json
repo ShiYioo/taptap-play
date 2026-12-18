@@ -4,7 +4,7 @@
     "en": "TapTap Play",
     "zh-CN": "TapTap Play"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": {
     "en": "Export OhMyGame HTML5 games with a Made with OhMyGame watermark and TapTap Play sandbox adapter, preview, check, and publish to play.taptap.com",
     "zh-CN": "把 OhMyGame HTML5 游戏导出为 TapTap Play 规范包（自动注入 Made with OhMyGame 水印与沙箱适配），支持本地预览、预检与发布到 play.taptap.com"

@@ -5,11 +5,13 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { ALLOWED_CATEGORIES, DEFAULT_OUT, exportForTapTapPlay } from "./lib/export.mjs";
 import { WATERMARK_POSITIONS } from "./lib/watermark.mjs";
 
 const CLI_URL = "https://play.taptap.com/create/taptap-play.mjs";
 const CLI_FILE = "taptap-play.mjs";
+const PROXY_PRELOAD_URL = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "lib/proxy-preload.mjs")).href;
 const PREVIEW_ID = "dev";
 const MINUTE = 60_000;
 
@@ -67,10 +69,10 @@ function parseCliJson(stdout) {
   }
 }
 
-/** Runs taptap-play.mjs with --json via OhMyGame's @node program. Never exposes saved tokens. */
+/** Runs taptap-play.mjs with --json via OhMyGame's @node program (with proxy preload). Never exposes saved tokens. */
 async function runCli(host, args, { timeoutMs = 3 * MINUTE, cwd } = {}) {
   await ensureCli(host);
-  const ran = await host.run("node", [cliPath(host.data), ...args, "--json"], {
+  const ran = await host.run("node", ["--import", PROXY_PRELOAD_URL, cliPath(host.data), ...args, "--json"], {
     timeoutMs,
     progress: false,
     ...(cwd ? { cwd } : {}),
@@ -119,7 +121,17 @@ export default [
     examples: [{ input: {}, about: "Check TapTap Play setup and account status" }],
     async run(input, host) {
       const ready = cliReady(host.data);
-      const data = { cliReady: ready, signedIn: false, account: null, exported: false, out: input.out || DEFAULT_OUT, game: null, preview: null };
+      const data = {
+        cliReady: ready,
+        signedIn: false,
+        account: null,
+        pendingLogin: null,
+        termsUrl: null,
+        exported: false,
+        out: input.out || DEFAULT_OUT,
+        game: null,
+        preview: null,
+      };
       const lines = [ready ? "TapTap Play CLI: ready." : "TapTap Play CLI: not downloaded yet (run omg taptap-play prepare)."];
 
       if (ready) {
@@ -127,13 +139,24 @@ export default [
         if (who?.json?.ok) {
           data.signedIn = true;
           data.account = {
-            name: who.json.account?.name ?? who.json.user?.nickname ?? who.json.user?.name ?? null,
-            handle: who.json.account?.handle ?? who.json.creator?.handle ?? null,
+            name: who.json.user?.nickname ?? who.json.user?.name ?? who.json.account?.name ?? null,
+            handle: who.json.creator?.handle ?? who.json.account?.handle ?? null,
             limitBytes: who.json.package?.bytes ?? who.json.limits?.maxTotalBytes ?? null,
+            termsAccepted: who.json.termsAccepted ?? null,
           };
+          if (who.json.termsAccepted === false && who.json.termsUrl) {
+            data.termsUrl = who.json.termsUrl;
+          }
           const limitMb = data.account.limitBytes ? ` (package limit ${(data.account.limitBytes / 1048576).toFixed(0)} MiB)` : "";
           lines.push(`Account: signed in${data.account.name ? ` as ${data.account.name}` : ""}${limitMb}.`);
+          if (data.termsUrl) lines.push(`Creator terms not accepted yet: ${data.termsUrl}`);
         } else {
+          if (who?.json?.verifyUrl) {
+            data.pendingLogin = {
+              verifyUrl: who.json.verifyUrl,
+              userCode: who.json.userCode ?? null,
+            };
+          }
           lines.push("Account: not signed in (run omg taptap-play login).");
         }
       }
@@ -221,16 +244,25 @@ export default [
       if (input.interact) args.push("--interact");
       const res = await runCli(host, args, { timeoutMs: input.waitForApproval ? 5 * MINUTE : 45_000 });
       const j = res.json;
-      if (j?.ok) {
+      // Note: `taptap-play login --start --json` returns `{ ok: true, status: "pending", verifyUrl, userCode }`.
+      // Always check for `verifyUrl` / pending state BEFORE treating `ok: true` as already signed in.
+      if (j?.verifyUrl && j?.status !== "approved") {
         return {
-          text: `Signed in to TapTap Play${j.account?.name ? ` as ${j.account.name}` : ""}.`,
-          data: { signedIn: true, account: j.account ?? null },
+          text: `Open this URL in your browser to approve TapTap Play sign-in:\n${j.verifyUrl}${j.userCode ? `\nCode: ${j.userCode}` : ""}\nAfter approving, run omg taptap-play status (or click Refresh) to confirm.`,
+          data: {
+            signedIn: false,
+            status: "pending",
+            verifyUrl: j.verifyUrl,
+            userCode: j.userCode ?? null,
+            expiresAt: j.expiresAt ?? null,
+          },
         };
       }
-      if (j?.verifyUrl) {
+      if (j?.ok) {
+        const name = j.user?.nickname ?? j.user?.name ?? j.account?.name ?? null;
         return {
-          text: `Open this URL in your browser to approve TapTap Play sign-in:\n${j.verifyUrl}${j.userCode ? `\nCode: ${j.userCode}` : ""}\nAfter approving, run omg taptap-play status (or publish) to confirm.`,
-          data: { signedIn: false, verifyUrl: j.verifyUrl, userCode: j.userCode ?? null },
+          text: `Signed in to TapTap Play${name ? ` as ${name}` : ""}.`,
+          data: { signedIn: true, status: "approved", account: j.user ?? j.account ?? null },
         };
       }
       throw new Error(explainCliFailure(res, "TapTap Play sign-in failed."));

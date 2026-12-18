@@ -20,11 +20,14 @@
           cliHint: "Downloads the official single-file taptap-play.mjs into plugin data once for all projects.",
           prepareBtn: "Download CLI",
           signIn: "Sign in to TapTap Play",
-          signInHint: "Sign in via browser approval link. Never asks for passwords or tokens.",
+          signInHint: "Sign in via browser approval link. Copy the link below, open it in your browser, and click Approve.",
           signInBtn: "Get Sign-in Link",
+          signInWaiting: "Waiting for browser approval… Copy and open the link below in your browser:",
           copyLink: "Copy Link",
           copied: "Copied",
           refresh: "Refresh",
+          termsNotice: "Accept TapTap Play creator terms in your browser before publishing:",
+          copyTerms: "Copy Terms Link",
           exportHeading: "Export & Watermark",
           exportDesc: "Builds .ohmygame/build/taptap-play/ with a subtle non-interactive \"Made with OhMyGame\" credit watermark and TapTap Play sandbox adapter.",
           watermarkLabel: "Include \"Made with OhMyGame\" watermark",
@@ -59,11 +62,14 @@
           cliHint: "按需下载单文件 taptap-play.mjs 到插件数据目录，所有项目共用。",
           prepareBtn: "下载 CLI",
           signIn: "登录 TapTap Play",
-          signInHint: "通过浏览器授权链接登录，无需输入密码或手动填 Token。",
+          signInHint: "通过浏览器授权链接登录。复制下方链接到浏览器打开并点击同意授权，完成后会自动检测登录状态。",
           signInBtn: "获取登录链接",
+          signInWaiting: "等待浏览器确认授权…请复制下方链接到浏览器打开：",
           copyLink: "复制链接",
           copied: "已复制",
           refresh: "刷新状态",
+          termsNotice: "首次发布前需在浏览器同意 TapTap Play 创作者条款：",
+          copyTerms: "复制条款链接",
           exportHeading: "导出与 OhMyGame 水印",
           exportDesc: "导出到 .ohmygame/build/taptap-play/，自动注入低调不可点击的 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
           watermarkLabel: "注入 \"Made with OhMyGame\" 署名水印",
@@ -111,6 +117,19 @@
         copied: false,
       };
 
+      let pollTimer = 0;
+      function syncPoll() {
+        const shouldPoll = Boolean(state.status?.cliReady && !state.status?.signedIn && state.verifyUrl);
+        if (shouldPoll && !pollTimer) {
+          pollTimer = setInterval(() => {
+            if (!state.busy) refresh();
+          }, 4000);
+        } else if (!shouldPoll && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = 0;
+        }
+      }
+
       async function refresh() {
         try {
           const res = await omg.call("taptap_play_status");
@@ -119,10 +138,14 @@
           if (state.status?.signedIn) {
             state.verifyUrl = "";
             state.userCode = "";
+          } else if (!state.verifyUrl && state.status?.pendingLogin?.verifyUrl) {
+            state.verifyUrl = state.status.pendingLogin.verifyUrl;
+            state.userCode = state.status.pendingLogin.userCode ?? "";
           }
         } catch (err) {
           state.error = err.message;
         }
+        syncPoll();
         publishPanelState();
         draw();
       }
@@ -184,6 +207,9 @@
         const s = state.status;
         const previewRunning = s.preview?.status === "running";
         const errBanner = state.error ? `<omg-banner tone="bad" role="alert">${esc(state.error)}</omg-banner>` : "";
+        const termsBanner = s.termsUrl
+          ? `<omg-banner tone="warning">${esc(t.termsNotice)} <span class="mono">${esc(s.termsUrl)}</span> ${btn("copy-terms", t.copyTerms)}</omg-banner>`
+          : "";
 
         const setupBlock = (!s.cliReady || !s.signedIn)
           ? `<omg-section heading="${esc(t.setup)}">
@@ -193,13 +219,13 @@
                 </omg-step>
                 <omg-step number="2" heading="${esc(t.signIn)}" state="${s.signedIn ? "done" : s.cliReady ? "current" : "pending"}"${s.cliReady && !s.signedIn ? " open" : ""}>
                   ${s.cliReady && !s.signedIn ? `<omg-stack direction="column">
-                    <p class="hint">${esc(t.signInHint)}</p>
+                    <p class="hint">${esc(state.verifyUrl ? t.signInWaiting : t.signInHint)}</p>
+                    ${state.verifyUrl ? `<omg-banner tone="info">${esc(state.verifyUrl)}${state.userCode ? ` · Code: ${esc(state.userCode)}` : ""}</omg-banner>` : ""}
                     <omg-stack direction="row" wrap>
-                      ${btn("login", t.signInBtn, "primary")}
-                      ${state.verifyUrl ? btn("copy-verify", state.copied ? t.copied : t.copyLink) : ""}
+                      ${state.verifyUrl ? btn("copy-verify", state.copied ? t.copied : t.copyLink, "primary") : ""}
+                      ${btn("login", t.signInBtn, state.verifyUrl ? "secondary" : "primary")}
                       ${btn("refresh", t.refresh)}
                     </omg-stack>
-                    ${state.verifyUrl ? `<p class="mono">${esc(state.verifyUrl)}${state.userCode ? ` (${esc(state.userCode)})` : ""}</p>` : ""}
                   </omg-stack>` : ""}
                 </omg-step>
               </omg-steps>
@@ -216,6 +242,7 @@
 
         root.innerHTML = `
           ${errBanner}
+          ${termsBanner}
           ${setupBlock}
           <omg-section heading="${esc(t.exportHeading)}" description="${esc(t.exportDesc)}">
             <omg-stack direction="column">
@@ -267,6 +294,8 @@
           state.copied = true;
           draw();
           setTimeout(() => { state.copied = false; draw(); }, 1500);
+        } else if (key === "copy-terms" && state.status?.termsUrl) {
+          await omg.copy(state.status.termsUrl);
         } else if (key === "refresh") await refresh();
         else if (key === "export") {
           await runAction(key, "taptap_play_export", {

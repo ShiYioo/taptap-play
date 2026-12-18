@@ -7,7 +7,41 @@ import test from "node:test";
 import { exportForTapTapPlay, fitTapTapText, makePlaceholderCoverPng, tapTapWidth } from "../lib/export.mjs";
 import { ADAPTER_FILENAME, buildAdapterScript, injectAdapterIntoHtml } from "../lib/watermark.mjs";
 
+import entries from "../entries.mjs";
+
 const PLUGIN_ROOT = path.resolve(import.meta.dirname, "..");
+
+test("login entry returns verifyUrl when CLI outputs ok:true with status:pending", async () => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), "omg-taptap-login-"));
+  try {
+    writeFileSync(path.join(dataDir, "taptap-play.mjs"), "// fake cli");
+    const loginEntry = entries.find((e) => e.name === "login");
+    const fakeHost = {
+      data: dataDir,
+      progress() {},
+      async run() {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            ok: true,
+            command: "login",
+            status: "pending",
+            verifyUrl: "https://play.taptap.com/authorize?code=TEST-1234",
+            userCode: "TEST-1234",
+          }),
+          stderr: "",
+        };
+      },
+    };
+    const res = await loginEntry.run({ waitForApproval: false }, fakeHost);
+    assert.equal(res.data.signedIn, false);
+    assert.equal(res.data.verifyUrl, "https://play.taptap.com/authorize?code=TEST-1234");
+    assert.equal(res.data.userCode, "TEST-1234");
+    assert.match(res.text, /https:\/\/play\.taptap\.com\/authorize\?code=TEST-1234/);
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
 
 test("watermark adapter avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
   const code = buildAdapterScript({ watermark: true, position: "bottom-left", opacity: 0.72 });
