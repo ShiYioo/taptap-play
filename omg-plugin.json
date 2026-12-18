@@ -1,0 +1,55 @@
+{
+  "name": "taptap-play",
+  "displayName": {
+    "en": "TapTap Play",
+    "zh-CN": "TapTap Play"
+  },
+  "version": "0.1.0",
+  "description": {
+    "en": "Export OhMyGame HTML5 games with a Made with OhMyGame watermark and TapTap Play sandbox adapter, preview, check, and publish to play.taptap.com",
+    "zh-CN": "把 OhMyGame HTML5 游戏导出为 TapTap Play 规范包（自动注入 Made with OhMyGame 水印与沙箱适配），支持本地预览、预检与发布到 play.taptap.com"
+  },
+  "about": {
+    "en": "Exports any OhMyGame HTML5 project into a TapTap Play-ready build (.ohmygame/build/taptap-play/) with a subtle, non-interactive \"Made with OhMyGame\" credit watermark (respecting TapTap Play safe areas and >= 11px text rules) and sandbox bridge (window.name feedStore save shim, safe-area tracking, key forwarding). Wraps the official taptap-play CLI (downloaded on demand into plugin data) for browser sign-in, production-sandbox preview, preflight check, test-build publishing, release confirmation, and recommendation review.",
+    "zh-CN": "把 OhMyGame HTML5 游戏自动导出为符合 TapTap Play 规范的构建包（.ohmygame/build/taptap-play/），自动注入低调不可点击的 \"Made with OhMyGame\" 署名水印（避开安全区、字号 >= 11px，不含违规站外链接）与沙箱适配层（window.name 存档兼容、安全区监听、按键转发）。集成官方 taptap-play CLI（按需下载到插件数据目录），支持浏览器授权登录、线上同款沙箱预览、本地预检、测试版上传、确认上线与推荐评审。"
+  },
+  "homepage": "https://play.taptap.com/create/",
+  "try": [
+    {
+      "en": "Export this game for TapTap Play with the OhMyGame watermark and run preflight checks.",
+      "zh-CN": "把这个游戏带上 OhMyGame 水印导出为 TapTap Play 构建包并做发布前预检。"
+    },
+    {
+      "en": "Start the TapTap Play local sandbox preview for this project.",
+      "zh-CN": "启动这个项目的 TapTap Play 本地沙箱预览。"
+    },
+    {
+      "en": "Publish this game's TapTap Play build as a test link.",
+      "zh-CN": "把这个游戏的 TapTap Play 构建包发布成测试链接。"
+    }
+  ],
+  "icon": "assets/icon.svg",
+  "categories": ["publishing"],
+  "programs": {
+    "node": {
+      "about": {
+        "en": "The Node runtime used by OhMyGame to run TapTap Play's official CLI (taptap-play.mjs)",
+        "zh-CN": "OhMyGame 所用的 Node 运行时，用于执行 TapTap Play 官方 CLI（taptap-play.mjs）"
+      },
+      "find": ["@node"]
+    }
+  },
+  "pages": [
+    {
+      "id": "panel",
+      "place": "project",
+      "file": "pages/panel.html",
+      "title": {
+        "en": "TapTap Play",
+        "zh-CN": "TapTap Play"
+      }
+    }
+  ],
+  "skills": "skills",
+  "entries": "./entries.mjs"
+}

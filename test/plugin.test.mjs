@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { exportForTapTapPlay, fitTapTapText, makePlaceholderCoverPng, tapTapWidth } from "../lib/export.mjs";
+import { ADAPTER_FILENAME, buildAdapterScript, injectAdapterIntoHtml } from "../lib/watermark.mjs";
+
+const PLUGIN_ROOT = path.resolve(import.meta.dirname, "..");
+
+test("watermark adapter avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
+  const code = buildAdapterScript({ watermark: true, position: "bottom-left", opacity: 0.72 });
+  assert.match(code, /Made with OhMyGame/);
+  assert.match(code, /pointer-events:none/);
+  assert.match(code, /font-size:11\.5px/);
+  assert.match(code, /feedStore/);
+  assert.match(code, /--omg-taptap-safe-bottom/);
+  assert.doesNotMatch(code, /ohmygame\.ai/i);
+  assert.doesNotMatch(code, /window\.open/);
+});
+
+test("injectAdapterIntoHtml is idempotent and places adapter before game scripts", () => {
+  const html = `<!doctype html><html><head><title>Demo</title></head><body><script src="game.js"></script></body></html>`;
+  const once = injectAdapterIntoHtml(html);
+  const twice = injectAdapterIntoHtml(once);
+  assert.equal(once, twice);
+  assert.ok(once.indexOf(ADAPTER_FILENAME) < once.indexOf("game.js"));
+});
+
+test("fitTapTapText enforces CJK width rules and strips control/newline chars", () => {
+  assert.equal(tapTapWidth("测试"), 6);
+  const fitted = fitTapTapText("这是一个非常非常非常长的中文游戏标题\n带换行", 36, "Game");
+  assert.ok(tapTapWidth(fitted) <= 36);
+  assert.doesNotMatch(fitted, /\n/);
+});
+
+test("makePlaceholderCoverPng creates a valid compact PNG", () => {
+  const png = makePlaceholderCoverPng("#101826", 600, 800);
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.ok(png.length < 300 * 1024, `expected cover < 300KB, got ${png.length}`);
+});
+
+test("exportForTapTapPlay exports game, injects watermark, preserves .taptap-play.json, and passes taptap-play check", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "omg-taptap-play-test-"));
+  try {
+    writeFileSync(
+      path.join(dir, "index.html"),
+      `<!doctype html><html><head><meta charset="utf-8"><title>Star Hopper</title></head><body><canvas id="c"></canvas><script src="main.js"></script></body></html>`,
+    );
+    writeFileSync(path.join(dir, "main.js"), `localStorage.setItem('best', '10'); console.log('ready');`);
+    writeFileSync(path.join(dir, "ohmygame.json"), JSON.stringify({ title: "Star Hopper" }));
+    writeFileSync(path.join(dir, "README.md"), "# Should be excluded");
+
+    const first = await exportForTapTapPlay(dir);
+    assert.equal(first.watermark, true);
+    assert.equal(first.generatedCover, true);
+    assert.ok(existsSync(path.join(first.outAbs, ADAPTER_FILENAME)));
+    assert.ok(existsSync(path.join(first.outAbs, "game.json")));
+    assert.ok(existsSync(path.join(first.outAbs, "cover.png")));
+    assert.ok(existsSync(path.join(first.outAbs, "locales", "en.json")));
+    assert.ok(!existsSync(path.join(first.outAbs, "ohmygame.json")));
+    assert.ok(!existsSync(path.join(first.outAbs, "README.md")));
+
+    const exportedHtml = readFileSync(path.join(first.outAbs, "index.html"), "utf8");
+    assert.match(exportedHtml, /ohmygame-taptap-play\.js/);
+
+    // Simulate a linked TapTap Play game and verify re-export preserves .taptap-play.json.
+    const linkContent = JSON.stringify({ game: "abc123", url: "https://play.taptap.com/p/abc123-star-hopper" });
+    writeFileSync(path.join(first.outAbs, ".taptap-play.json"), linkContent);
+    const second = await exportForTapTapPlay(dir, { watermarkPosition: "bottom-right" });
+    assert.equal(second.linkedGame, true);
+    assert.equal(readFileSync(path.join(second.outAbs, ".taptap-play.json"), "utf8"), linkContent);
+
+    // If a local taptap-play.mjs exists beside the repo (during CI/dev verification), run real check --json!
+    const scratchCli = path.resolve(PLUGIN_ROOT, "..", "taptap-play.mjs");
+    if (existsSync(scratchCli)) {
+      const stdout = execFileSync(process.execPath, [scratchCli, "check", second.outAbs, "--json"], {
+        encoding: "utf8",
+      });
+      const report = JSON.parse(stdout);
+      const blocking = (report.issues ?? []).filter((i) => i.level === "block");
+      assert.equal(report.ok, true, `taptap-play check failed: ${JSON.stringify(report.issues)}`);
+      assert.equal(blocking.length, 0, `unexpected blocking issues: ${JSON.stringify(blocking)}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,289 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="/_ohmygame/plugin-ui.css" />
+    <script type="module" src="/_ohmygame/ui/1/index.js"></script>
+    <style>
+      .hint { margin: 0; color: var(--color-text-secondary); font-size: var(--text-sm); }
+      .mono { font-family: var(--font-mono); font-size: var(--text-xs); word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <omg-page id="app"></omg-page>
+    <script type="module">
+      const TEXT = {
+        en: {
+          loading: "Checking TapTap Play…",
+          setup: "Setup",
+          cli: "Download TapTap Play CLI",
+          cliHint: "Downloads the official single-file taptap-play.mjs into plugin data once for all projects.",
+          prepareBtn: "Download CLI",
+          signIn: "Sign in to TapTap Play",
+          signInHint: "Sign in via browser approval link. Never asks for passwords or tokens.",
+          signInBtn: "Get Sign-in Link",
+          copyLink: "Copy Link",
+          copied: "Copied",
+          refresh: "Refresh",
+          exportHeading: "Export & Watermark",
+          exportDesc: "Builds .ohmygame/build/taptap-play/ with a subtle non-interactive \"Made with OhMyGame\" credit watermark and TapTap Play sandbox adapter.",
+          watermarkLabel: "Include \"Made with OhMyGame\" watermark",
+          positionLabel: "Watermark corner",
+          posBottomLeft: "Bottom left (Recommended)",
+          posBottomRight: "Bottom right",
+          posTopLeft: "Top left (below 52px bar)",
+          posTopRight: "Top right (below 52px bar)",
+          exportBtn: "Export Build",
+          checkBtn: "Run Preflight Check",
+          previewHeading: "Local Sandbox Preview & Publish",
+          previewDesc: "Test inside TapTap Play's production sandbox before uploading a test build.",
+          startPreview: "Start Preview",
+          stopPreview: "Stop Preview",
+          publishBtn: "Publish Test Build",
+          statusHeading: "Status",
+          account: "Account",
+          signedIn: "Signed in",
+          notSignedIn: "Not signed in",
+          exportFolder: "Export folder",
+          exported: "Ready",
+          notExported: "Not exported yet",
+          liveLink: "Live link",
+          testLink: "Test link",
+          previewUrl: "Preview URL",
+          output: "Last output",
+        },
+        "zh-CN": {
+          loading: "正在检查 TapTap Play…",
+          setup: "初始化",
+          cli: "下载官方 TapTap Play CLI",
+          cliHint: "按需下载单文件 taptap-play.mjs 到插件数据目录，所有项目共用。",
+          prepareBtn: "下载 CLI",
+          signIn: "登录 TapTap Play",
+          signInHint: "通过浏览器授权链接登录，无需输入密码或手动填 Token。",
+          signInBtn: "获取登录链接",
+          copyLink: "复制链接",
+          copied: "已复制",
+          refresh: "刷新状态",
+          exportHeading: "导出与 OhMyGame 水印",
+          exportDesc: "导出到 .ohmygame/build/taptap-play/，自动注入低调不可点击的 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
+          watermarkLabel: "注入 \"Made with OhMyGame\" 署名水印",
+          positionLabel: "水印位置",
+          posBottomLeft: "左下角（推荐）",
+          posBottomRight: "右下角",
+          posTopLeft: "左上角（避开顶部 52px 栏）",
+          posTopRight: "右上角（避开顶部 52px 栏）",
+          exportBtn: "导出构建包",
+          checkBtn: "运行官方预检",
+          previewHeading: "本地沙箱预览与发布",
+          previewDesc: "先在 TapTap Play 线上同款沙箱中试玩，再上传测试版链接。",
+          startPreview: "启动沙箱预览",
+          stopPreview: "停止预览",
+          publishBtn: "上传测试版",
+          statusHeading: "当前状态",
+          account: "账号",
+          signedIn: "已登录",
+          notSignedIn: "未登录",
+          exportFolder: "导出目录",
+          exported: "已导出",
+          notExported: "尚未导出",
+          liveLink: "正式链接",
+          testLink: "测试链接",
+          previewUrl: "本地预览地址",
+          output: "最近输出",
+        },
+      };
+
+      const t = TEXT[document.documentElement.lang] ?? TEXT.en;
+      const root = document.getElementById("app");
+      const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+      const state = {
+        status: null,
+        busy: "",
+        error: "",
+        log: "",
+        verifyUrl: "",
+        userCode: "",
+        previewUrl: "",
+        testUrl: "",
+        watermark: true,
+        watermarkPosition: "bottom-left",
+        copied: false,
+      };
+
+      async function refresh() {
+        try {
+          const res = await omg.call("taptap_play_status");
+          state.status = res.data;
+          state.error = "";
+          if (state.status?.signedIn) {
+            state.verifyUrl = "";
+            state.userCode = "";
+          }
+        } catch (err) {
+          state.error = err.message;
+        }
+        publishPanelState();
+        draw();
+      }
+
+      function publishPanelState() {
+        if (!state.status) return;
+        const s = state.status;
+        const summary = [
+          s.cliReady ? "CLI ready" : "CLI missing",
+          s.signedIn ? "signed in" : "signed out",
+          s.exported ? `exported at ${s.out}` : "not exported",
+          s.preview?.status === "running" ? "preview running" : "preview stopped",
+        ].join(", ");
+        omg.state(`TapTap Play: ${summary}`, {
+          cliReady: s.cliReady,
+          signedIn: s.signedIn,
+          exported: s.exported,
+          out: s.out,
+          game: s.game,
+          previewUrl: state.previewUrl || null,
+          testUrl: state.testUrl || null,
+          watermark: state.watermark,
+          watermarkPosition: state.watermarkPosition,
+        });
+      }
+
+      async function runAction(key, entry, input = {}) {
+        state.busy = key;
+        state.error = "";
+        draw();
+        try {
+          const res = await omg.call(entry, input);
+          if (res.text) state.log = res.text;
+          if (entry === "taptap_play_login" && res.data?.verifyUrl) {
+            state.verifyUrl = res.data.verifyUrl;
+            state.userCode = res.data.userCode ?? "";
+          }
+          if (entry === "taptap_play_preview") {
+            state.previewUrl = res.data?.url ?? "";
+          }
+          if (entry === "taptap_play_publish" && res.data?.testBuild?.url) {
+            state.testUrl = res.data.testBuild.url;
+          }
+        } catch (err) {
+          state.error = err.message;
+        }
+        state.busy = "";
+        await refresh();
+      }
+
+      const btn = (key, label, variant = "secondary", disabled = false) =>
+        `<omg-button data-key="${key}" variant="${variant}"${state.busy === key ? " busy" : ""}${disabled || (state.busy && state.busy !== key) ? " disabled" : ""}>${esc(label)}</omg-button>`;
+
+      function draw() {
+        if (!state.status) {
+          root.innerHTML = `<omg-section><p class="hint">${esc(state.error || t.loading)}</p></omg-section>`;
+          return;
+        }
+        const s = state.status;
+        const previewRunning = s.preview?.status === "running";
+        const errBanner = state.error ? `<omg-banner tone="bad" role="alert">${esc(state.error)}</omg-banner>` : "";
+
+        const setupBlock = (!s.cliReady || !s.signedIn)
+          ? `<omg-section heading="${esc(t.setup)}">
+              <omg-steps>
+                <omg-step number="1" heading="${esc(t.cli)}" state="${s.cliReady ? "done" : "current"}"${!s.cliReady ? " open" : ""}>
+                  ${!s.cliReady ? `<omg-stack direction="column"><p class="hint">${esc(t.cliHint)}</p>${btn("prepare", t.prepareBtn, "primary")}</omg-stack>` : ""}
+                </omg-step>
+                <omg-step number="2" heading="${esc(t.signIn)}" state="${s.signedIn ? "done" : s.cliReady ? "current" : "pending"}"${s.cliReady && !s.signedIn ? " open" : ""}>
+                  ${s.cliReady && !s.signedIn ? `<omg-stack direction="column">
+                    <p class="hint">${esc(t.signInHint)}</p>
+                    <omg-stack direction="row" wrap>
+                      ${btn("login", t.signInBtn, "primary")}
+                      ${state.verifyUrl ? btn("copy-verify", state.copied ? t.copied : t.copyLink) : ""}
+                      ${btn("refresh", t.refresh)}
+                    </omg-stack>
+                    ${state.verifyUrl ? `<p class="mono">${esc(state.verifyUrl)}${state.userCode ? ` (${esc(state.userCode)})` : ""}</p>` : ""}
+                  </omg-stack>` : ""}
+                </omg-step>
+              </omg-steps>
+            </omg-section>`
+          : "";
+
+        const kvRows = [
+          `<dt>${esc(t.account)}</dt><dd>${esc(s.signedIn ? (s.account?.name ? `${t.signedIn} (${s.account.name})` : t.signedIn) : t.notSignedIn)}</dd>`,
+          `<dt>${esc(t.exportFolder)}</dt><dd>${esc(s.exported ? `${t.exported} (${s.out}/)` : t.notExported)}</dd>`,
+          s.game?.url ? `<dt>${esc(t.liveLink)}</dt><dd class="mono">${esc(s.game.url)}</dd>` : "",
+          state.testUrl ? `<dt>${esc(t.testLink)}</dt><dd class="mono">${esc(state.testUrl)}</dd>` : "",
+          previewRunning && state.previewUrl ? `<dt>${esc(t.previewUrl)}</dt><dd class="mono">${esc(state.previewUrl)}</dd>` : "",
+        ].filter(Boolean).join("");
+
+        root.innerHTML = `
+          ${errBanner}
+          ${setupBlock}
+          <omg-section heading="${esc(t.exportHeading)}" description="${esc(t.exportDesc)}">
+            <omg-stack direction="column">
+              <omg-switch id="watermark" label="${esc(t.watermarkLabel)}"${state.watermark ? " checked" : ""}></omg-switch>
+              <omg-select id="position" label="${esc(t.positionLabel)}" value="${esc(state.watermarkPosition)}">
+                <option value="bottom-left">${esc(t.posBottomLeft)}</option>
+                <option value="bottom-right">${esc(t.posBottomRight)}</option>
+                <option value="top-left">${esc(t.posTopLeft)}</option>
+                <option value="top-right">${esc(t.posTopRight)}</option>
+              </omg-select>
+              <omg-stack direction="row" wrap>
+                ${btn("export", t.exportBtn, "primary")}
+                ${btn("check", t.checkBtn, "secondary", !s.exported || !s.cliReady)}
+              </omg-stack>
+            </omg-stack>
+          </omg-section>
+          <omg-section heading="${esc(t.previewHeading)}" description="${esc(t.previewDesc)}">
+            <omg-stack direction="row" wrap>
+              ${previewRunning ? btn("stop-preview", t.stopPreview) : btn("start-preview", t.startPreview, "secondary", !s.exported || !s.cliReady)}
+              ${btn("publish", t.publishBtn, "primary", !s.exported || !s.cliReady || !s.signedIn)}
+              ${btn("refresh", t.refresh)}
+            </omg-stack>
+          </omg-section>
+          <omg-section heading="${esc(t.statusHeading)}">
+            <dl class="omg-kv">${kvRows}</dl>
+          </omg-section>
+          ${state.log ? `<omg-section heading="${esc(t.output)}"><omg-log>${esc(state.log)}</omg-log></omg-section>` : ""}
+        `;
+      }
+
+      root.addEventListener("change", (event) => {
+        const target = event.target;
+        if (target?.id === "watermark") {
+          state.watermark = Boolean(target.checked);
+          publishPanelState();
+        } else if (target?.id === "position") {
+          state.watermarkPosition = target.value || "bottom-left";
+          publishPanelState();
+        }
+      });
+
+      root.addEventListener("click", async (event) => {
+        const key = event.target?.closest?.("[data-key]")?.dataset?.key;
+        if (!key) return;
+        if (key === "prepare") await runAction(key, "taptap_play_prepare");
+        else if (key === "login") await runAction(key, "taptap_play_login", { waitForApproval: false });
+        else if (key === "copy-verify" && state.verifyUrl) {
+          await omg.copy(state.verifyUrl);
+          state.copied = true;
+          draw();
+          setTimeout(() => { state.copied = false; draw(); }, 1500);
+        } else if (key === "refresh") await refresh();
+        else if (key === "export") {
+          await runAction(key, "taptap_play_export", {
+            watermark: state.watermark,
+            watermarkPosition: state.watermarkPosition,
+          });
+        } else if (key === "check") await runAction(key, "taptap_play_check");
+        else if (key === "start-preview") await runAction(key, "taptap_play_preview", { action: "start" });
+        else if (key === "stop-preview") await runAction(key, "taptap_play_preview", { action: "stop" });
+        else if (key === "publish") await runAction(key, "taptap_play_publish");
+      });
+
+      omg.subscribe(["job.finished", "process.changed"], () => {
+        if (!state.busy) refresh();
+      });
+
+      refresh();
+    </script>
+  </body>
+</html>

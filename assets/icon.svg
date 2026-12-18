@@ -1,0 +1,11 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="14" fill="url(#tp-bg)"/>
+  <path d="M24 19.5C24 17.567 26.106 16.37 27.768 17.356L46.46 28.456C48.086 29.422 48.086 31.778 46.46 32.744L27.768 43.844C26.106 44.83 24 43.633 24 41.7V19.5Z" fill="#FFFFFF"/>
+  <rect x="17" y="47.5" width="30" height="4.5" rx="2.25" fill="#FFFFFF" fill-opacity="0.72"/>
+  <defs>
+    <linearGradient id="tp-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#00D9C5"/>
+      <stop offset="1" stop-color="#15B6FF"/>
+    </linearGradient>
+  </defs>
+</svg>
