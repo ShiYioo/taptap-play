@@ -12,7 +12,15 @@ const CLI_URL = "https://play.taptap.com/create/taptap-play.mjs";
 const CLI_FILE = "taptap-play.mjs";
 const PROXY_PRELOAD_URL = pathToFileURL(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "lib/proxy-preload.mjs")).href;
 const PREVIEW_ID = "dev";
+const DEFAULT_PREVIEW_PORT = 8790;
 const MINUTE = 60_000;
+let activePreviewPort = DEFAULT_PREVIEW_PORT;
+
+const previewUrls = (port = activePreviewPort) => ({
+  port,
+  url: `http://127.0.0.1:${port}/?hotreload=1`,
+  workbench: `http://127.0.0.1:${port}/_dev/`,
+});
 
 const cliPath = (data) => path.join(data, CLI_FILE);
 const cliReady = (data) => existsSync(cliPath(data));
@@ -183,8 +191,9 @@ export default [
 
         const proc = await host.process.get(PREVIEW_ID).catch(() => undefined);
         if (proc?.status === "running") {
-          data.preview = { status: "running", pid: proc.pid };
-          lines.push("Local sandbox preview: running.");
+          const urls = previewUrls();
+          data.preview = { status: "running", pid: proc.pid, ...urls };
+          lines.push(`Local sandbox preview: running (${urls.url}).`);
         }
 
         if (input.remote && ready && data.signedIn && data.exported && data.game?.id) {
@@ -383,10 +392,15 @@ export default [
       }
       if (action === "status") {
         const proc = await host.process.get(PREVIEW_ID);
+        if (proc?.status === "running") {
+          const urls = previewUrls();
+          return {
+            text: `TapTap Play preview is running (PID ${proc.pid}):\n- Feed preview: ${urls.url}\n- Device & safe-area workbench: ${urls.workbench}`,
+            data: { ...proc, ...urls },
+          };
+        }
         return {
-          text: proc?.status === "running"
-            ? `TapTap Play preview is running (PID ${proc.pid}).`
-            : "TapTap Play preview is not running.",
+          text: "TapTap Play preview is not running.",
           data: proc ?? { id: PREVIEW_ID, status: "stopped" },
         };
       }
@@ -405,8 +419,8 @@ export default [
           ready: { url: `http://127.0.0.1:${port}/`, timeoutMs: 20_000 },
         },
       );
-      const url = `http://127.0.0.1:${port}/?hotreload=1`;
-      const workbench = `http://127.0.0.1:${port}/_dev/`;
+      activePreviewPort = port;
+      const { url, workbench } = previewUrls(port);
       return {
         text: `TapTap Play sandbox preview is running:\n- Feed preview: ${url}\n- Device & safe-area workbench: ${workbench}`,
         data: { ...proc, url, workbench, port },

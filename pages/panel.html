@@ -36,6 +36,8 @@
           previewDesc: "Test inside TapTap Play's production sandbox, or upload directly as a test build (auto-exports if needed).",
           startPreview: "Start Preview",
           stopPreview: "Stop Preview",
+          copyPreview: "Copy Preview Link",
+          copyWorkbench: "Copy Workbench Link",
           publishBtn: "Publish Test Build",
           copyTestLink: "Copy Test Link",
           statusHeading: "Status",
@@ -73,6 +75,8 @@
           previewDesc: "可在 TapTap Play 线上同款沙箱中试玩，或直接上传测试版（未导出时会自动先导出）。",
           startPreview: "启动沙箱预览",
           stopPreview: "停止预览",
+          copyPreview: "复制预览链接",
+          copyWorkbench: "复制调试台链接",
           publishBtn: "上传测试版",
           copyTestLink: "复制测试链接",
           statusHeading: "当前状态",
@@ -101,8 +105,9 @@
         verifyUrl: "",
         userCode: "",
         previewUrl: "",
+        workbenchUrl: "",
         testUrl: "",
-        copied: false,
+        copiedKey: "",
       };
 
       let pollTimer = 0;
@@ -129,6 +134,13 @@
           } else if (!state.verifyUrl && state.status?.pendingLogin?.verifyUrl) {
             state.verifyUrl = state.status.pendingLogin.verifyUrl;
             state.userCode = state.status.pendingLogin.userCode ?? "";
+          }
+          if (state.status?.preview?.status === "running") {
+            if (state.status.preview.url) state.previewUrl = state.status.preview.url;
+            if (state.status.preview.workbench) state.workbenchUrl = state.status.preview.workbench;
+          } else {
+            state.previewUrl = "";
+            state.workbenchUrl = "";
           }
         } catch (err) {
           state.error = err.message;
@@ -171,9 +183,17 @@
           }
           if (entry === "taptap_play_preview") {
             state.previewUrl = res.data?.url ?? "";
+            state.workbenchUrl = res.data?.workbench ?? "";
           }
           if (entry === "taptap_play_publish" && res.data?.testBuild?.url) {
             state.testUrl = res.data.testBuild.url;
+          }
+          if (state.status?.preview?.status === "running") {
+            if (state.status.preview.url) state.previewUrl = state.status.preview.url;
+            if (state.status.preview.workbench) state.workbenchUrl = state.status.preview.workbench;
+          } else {
+            state.previewUrl = "";
+            state.workbenchUrl = "";
           }
         } catch (err) {
           state.error = err.message;
@@ -208,7 +228,7 @@
                     <p class="hint">${esc(state.verifyUrl ? t.signInWaiting : t.signInHint)}</p>
                     ${state.verifyUrl ? `<omg-banner tone="info">${esc(state.verifyUrl)}${state.userCode ? ` · Code: ${esc(state.userCode)}` : ""}</omg-banner>` : ""}
                     <omg-stack direction="row" wrap>
-                      ${state.verifyUrl ? btn("copy-verify", state.copied ? t.copied : t.copyLink, "primary") : ""}
+                      ${state.verifyUrl ? btn("copy-verify", state.copiedKey === "copy-verify" ? t.copied : t.copyLink, "primary") : ""}
                       ${btn("login", t.signInBtn, state.verifyUrl ? "secondary" : "primary")}
                       ${btn("refresh", t.refresh)}
                     </omg-stack>
@@ -218,12 +238,14 @@
             </omg-section>`
           : "";
 
+        const activePreviewUrl = state.previewUrl || s.preview?.url || "";
+        const activeWorkbenchUrl = state.workbenchUrl || s.preview?.workbench || "";
         const kvRows = [
           `<dt>${esc(t.account)}</dt><dd>${esc(s.signedIn ? (s.account?.name ? `${t.signedIn} (${s.account.name})` : t.signedIn) : t.notSignedIn)}</dd>`,
           `<dt>${esc(t.exportFolder)}</dt><dd>${esc(s.exported ? `${t.exported} (${s.out}/)` : t.notExported)}</dd>`,
           s.game?.url ? `<dt>${esc(t.liveLink)}</dt><dd class="mono">${esc(s.game.url)}</dd>` : "",
           state.testUrl ? `<dt>${esc(t.testLink)}</dt><dd class="mono">${esc(state.testUrl)}</dd>` : "",
-          previewRunning && state.previewUrl ? `<dt>${esc(t.previewUrl)}</dt><dd class="mono">${esc(state.previewUrl)}</dd>` : "",
+          previewRunning && activePreviewUrl ? `<dt>${esc(t.previewUrl)}</dt><dd class="mono">${esc(activePreviewUrl)}</dd>` : "",
         ].filter(Boolean).join("");
 
         root.innerHTML = `
@@ -237,11 +259,16 @@
             </omg-stack>
           </omg-section>
           <omg-section heading="${esc(t.previewHeading)}" description="${esc(t.previewDesc)}">
-            <omg-stack direction="row" wrap>
-              ${previewRunning ? btn("stop-preview", t.stopPreview) : btn("start-preview", t.startPreview, "secondary", !s.exported || !s.cliReady)}
-              ${btn("publish", t.publishBtn, "primary", !s.cliReady || !s.signedIn)}
-              ${state.testUrl ? btn("copy-test", t.copyTestLink) : ""}
-              ${btn("refresh", t.refresh)}
+            <omg-stack direction="column">
+              ${previewRunning && activePreviewUrl ? `<omg-banner tone="info">${esc(activePreviewUrl)}</omg-banner>` : ""}
+              <omg-stack direction="row" wrap>
+                ${previewRunning ? btn("stop-preview", t.stopPreview) : btn("start-preview", t.startPreview, "secondary", !s.exported || !s.cliReady)}
+                ${previewRunning && activePreviewUrl ? btn("copy-preview", state.copiedKey === "copy-preview" ? t.copied : t.copyPreview, "primary") : ""}
+                ${previewRunning && activeWorkbenchUrl ? btn("copy-workbench", state.copiedKey === "copy-workbench" ? t.copied : t.copyWorkbench) : ""}
+                ${btn("publish", t.publishBtn, previewRunning ? "secondary" : "primary", !s.cliReady || !s.signedIn)}
+                ${state.testUrl ? btn("copy-test", state.copiedKey === "copy-test" ? t.copied : t.copyTestLink) : ""}
+                ${btn("refresh", t.refresh)}
+              </omg-stack>
             </omg-stack>
           </omg-section>
           <omg-section heading="${esc(t.statusHeading)}">
@@ -251,21 +278,30 @@
         `;
       }
 
+      async function copyWithFeedback(key, text) {
+        if (!text) return;
+        await omg.copy(text);
+        state.copiedKey = key;
+        draw();
+        setTimeout(() => {
+          if (state.copiedKey === key) {
+            state.copiedKey = "";
+            draw();
+          }
+        }, 1500);
+      }
+
       root.addEventListener("click", async (event) => {
         const key = event.target?.closest?.("[data-key]")?.dataset?.key;
         if (!key) return;
         if (key === "prepare") await runAction(key, "taptap_play_prepare");
         else if (key === "login") await runAction(key, "taptap_play_login", { waitForApproval: false });
-        else if (key === "copy-verify" && state.verifyUrl) {
-          await omg.copy(state.verifyUrl);
-          state.copied = true;
-          draw();
-          setTimeout(() => { state.copied = false; draw(); }, 1500);
-        } else if (key === "copy-terms" && state.status?.termsUrl) {
-          await omg.copy(state.status.termsUrl);
-        } else if (key === "copy-test" && state.testUrl) {
-          await omg.copy(state.testUrl);
-        } else if (key === "refresh") await refresh();
+        else if (key === "copy-verify") await copyWithFeedback(key, state.verifyUrl);
+        else if (key === "copy-terms") await copyWithFeedback(key, state.status?.termsUrl);
+        else if (key === "copy-preview") await copyWithFeedback(key, state.previewUrl || state.status?.preview?.url);
+        else if (key === "copy-workbench") await copyWithFeedback(key, state.workbenchUrl || state.status?.preview?.workbench);
+        else if (key === "copy-test") await copyWithFeedback(key, state.testUrl);
+        else if (key === "refresh") await refresh();
         else if (key === "export") await runAction(key, "taptap_play_export");
         else if (key === "check") await runAction(key, "taptap_play_check");
         else if (key === "start-preview") await runAction(key, "taptap_play_preview", { action: "start" });

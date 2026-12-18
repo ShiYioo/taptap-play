@@ -43,11 +43,14 @@ test("login entry returns verifyUrl when CLI outputs ok:true with status:pending
   }
 });
 
-test("watermark adapter is mandatory, avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
+test("watermark adapter is mandatory, Shadow-DOM isolated, avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
   const code = buildAdapterScript();
   assert.match(code, /Made with OhMyGame/);
+  assert.match(code, /attachShadow/);
+  assert.match(code, /all:initial !important/);
   assert.match(code, /pointer-events:none/);
-  assert.match(code, /font-size:11\.5px/);
+  assert.match(code, /font-size:11px/);
+  assert.match(code, /width:14px !important;height:14px !important/);
   assert.match(code, /feedStore/);
   assert.match(code, /--omg-taptap-safe-bottom/);
   assert.doesNotMatch(code, /ohmygame\.ai/i);
