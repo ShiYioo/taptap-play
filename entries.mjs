@@ -199,13 +199,30 @@ export default [
         if (input.remote && ready && data.signedIn && data.exported && data.game?.id) {
           const remote = await runCli(host, ["status", target.abs], { timeoutMs: 30_000 }).catch(() => undefined);
           if (remote?.json?.ok) {
-            data.remote = remote.json;
-            const liveUrl = remote.json.liveLink?.url ?? remote.json.game?.latestUrl;
-            const testUrl = remote.json.testBuild?.url;
+            const r = remote.json;
+            const liveUrl = r.liveLink?.url ?? r.game?.latestUrl ?? null;
+            const liveSnapshot = r.liveLink?.snapshot ?? r.game?.live ?? null;
+            const testUrl = r.testBuild?.url ?? null;
+            const latestSnapshot = r.latest?.id ?? r.testBuild?.snapshot ?? null;
+            const latestCheck = r.latest?.check ?? null;
+            const latestStage = r.latest?.progress?.stage ?? null;
+            data.remote = {
+              liveUrl,
+              liveSnapshot,
+              testUrl,
+              latestSnapshot,
+              latestCheck,
+              latestStage,
+              recommended: r.game?.recommended ?? false,
+              canRelease: r.game?.canRelease ?? true,
+              candidateSnapshot: r.game?.candidate?.snapshot ?? null,
+              raw: r,
+            };
             if (liveUrl) lines.push(`Public URL: ${liveUrl}`);
             if (testUrl) lines.push(`Test link: ${testUrl}`);
-            if (remote.json.game?.recommended !== undefined) {
-              lines.push(`Recommended feed: ${remote.json.game.recommended ? "yes" : "no"}.`);
+            if (latestSnapshot) lines.push(`Latest snapshot: ${latestSnapshot} (${latestCheck ?? "unknown"}${latestStage ? ` / ${latestStage}` : ""}).`);
+            if (r.game?.recommended !== undefined) {
+              lines.push(`Recommended feed: ${r.game.recommended ? "yes" : "no"}.`);
             }
           }
         }
@@ -510,15 +527,20 @@ export default [
       const res = await runCli(host, args, { timeoutMs: 2 * MINUTE });
       const j = res.json;
       if (!j?.ok) throw new Error(explainCliFailure(res, "TapTap Play release failed."));
-      const url = j.liveLink?.url ?? j.game?.latestUrl ?? j.url;
+      const url = j.liveLink?.url ?? j.game?.latestUrl ?? j.url ?? null;
+      const expected = j.effect ? JSON.stringify(j.effect) : null;
+      const resolvedSnapshot = j.effect?.snapshot ?? j.released ?? input.snapshot;
       const lines = [
         input.confirm
-          ? `Released snapshot ${input.snapshot} on TapTap Play.${url ? `\nPublic link: ${url}` : ""}`
-          : `Release preview for snapshot ${input.snapshot}. Pass --confirm and --expected from this preview to make it live.`,
+          ? `Released snapshot ${resolvedSnapshot} on TapTap Play.${url ? `\nPublic link: ${url}` : ""}`
+          : `Release preview for snapshot ${resolvedSnapshot}. Confirm to make it live.`,
       ];
       const nextText = formatNext(j.next);
       if (nextText) lines.push(nextText.trim());
-      return { text: lines.join("\n"), data: j };
+      return {
+        text: lines.join("\n"),
+        data: { ...j, snapshot: resolvedSnapshot, expected, liveUrl: url },
+      };
     },
   },
 

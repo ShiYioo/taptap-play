@@ -41,6 +41,18 @@
           copyWorkbench: "Copy Workbench Link",
           publishBtn: "Publish Test Build",
           copyTestLink: "Copy Test Link",
+          releaseHeading: "Official Release & Recommendation",
+          releaseDesc: "Once a test build passes TapTap Play's automated check, release it as the public live version (/p/) or apply for the recommendation feed (/g/).",
+          checkRemoteBtn: "Check Remote Status",
+          previewReleaseBtn: "Prepare Official Release",
+          confirmReleaseBtn: "Confirm Go Live",
+          cancelReleaseBtn: "Cancel",
+          copyLiveLink: "Copy Public Link",
+          applyRecommendBtn: "Apply for Recommendation Feed",
+          recommendStatusBtn: "Check Review Status",
+          releaseConfirmBanner: "Ready to release snapshot {snap} as the official public version on TapTap Play:",
+          latestSnapshot: "Latest snapshot",
+          waitingCheck: "Automated red-line check in progress — click Check Remote Status in a moment.",
           statusHeading: "Status",
           account: "Account",
           signedIn: "Signed in",
@@ -81,6 +93,18 @@
           copyWorkbench: "复制调试台链接",
           publishBtn: "上传测试版",
           copyTestLink: "复制测试链接",
+          releaseHeading: "发布正式版与推荐流",
+          releaseDesc: "测试版通过官方自动红线检查后，可发布为公开发行版（/p/ 公开直链），也可进一步申请进入官方推荐信息流（/g/）。",
+          checkRemoteBtn: "刷新线上状态",
+          previewReleaseBtn: "准备发布正式版",
+          confirmReleaseBtn: "确认发布正式版",
+          cancelReleaseBtn: "取消",
+          copyLiveLink: "复制正式链接",
+          applyRecommendBtn: "申请进入推荐流",
+          recommendStatusBtn: "查看推荐评审状态",
+          releaseConfirmBanner: "确认将快照 {snap} 发布为 TapTap Play 公开正式版：",
+          latestSnapshot: "最新快照",
+          waitingCheck: "官方自动红线检查进行中，稍等片刻后点“刷新线上状态”。",
           statusHeading: "当前状态",
           account: "账号",
           signedIn: "已登录",
@@ -109,6 +133,8 @@
         previewUrl: "",
         workbenchUrl: "",
         testUrl: "",
+        liveUrl: "",
+        releasePreview: null,
         skipped: [],
         copiedKey: "",
       };
@@ -126,9 +152,9 @@
         }
       }
 
-      async function refresh() {
+      async function refresh(fetchRemote = false) {
         try {
-          const res = await omg.call("taptap_play_status");
+          const res = await omg.call("taptap_play_status", { remote: Boolean(fetchRemote) });
           state.status = res.data;
           state.error = "";
           if (state.status?.signedIn) {
@@ -144,6 +170,20 @@
           } else {
             state.previewUrl = "";
             state.workbenchUrl = "";
+          }
+          if (state.status?.remote) {
+            if (state.status.remote.testUrl) state.testUrl = state.status.remote.testUrl;
+            if (state.status.remote.liveUrl) state.liveUrl = state.status.remote.liveUrl;
+          } else if (state.status?.game?.url && !state.liveUrl) {
+            state.liveUrl = state.status.game.url;
+          }
+          if (!fetchRemote && state.status?.signedIn && state.status?.exported && state.status?.game?.id && !state.status?.remote) {
+            const remoteRes = await omg.call("taptap_play_status", { remote: true }).catch(() => null);
+            if (remoteRes?.data) {
+              state.status = remoteRes.data;
+              if (state.status.remote?.testUrl) state.testUrl = state.status.remote.testUrl;
+              if (state.status.remote?.liveUrl) state.liveUrl = state.status.remote.liveUrl;
+            }
           }
         } catch (err) {
           state.error = err.message;
@@ -191,21 +231,27 @@
             state.previewUrl = res.data?.url ?? "";
             state.workbenchUrl = res.data?.workbench ?? "";
           }
-          if (entry === "taptap_play_publish" && res.data?.testBuild?.url) {
-            state.testUrl = res.data.testBuild.url;
+          if (entry === "taptap_play_publish") {
+            if (res.data?.testBuild?.url) state.testUrl = res.data.testBuild.url;
+            state.releasePreview = null;
           }
-          if (state.status?.preview?.status === "running") {
-            if (state.status.preview.url) state.previewUrl = state.status.preview.url;
-            if (state.status.preview.workbench) state.workbenchUrl = state.status.preview.workbench;
-          } else {
-            state.previewUrl = "";
-            state.workbenchUrl = "";
+          if (entry === "taptap_play_release") {
+            if (res.data?.preview && res.data?.expected) {
+              state.releasePreview = {
+                snapshot: res.data.snapshot,
+                expected: res.data.expected,
+                summary: Array.isArray(res.data.next) ? res.data.next[0] : "",
+              };
+            } else if (res.data?.released) {
+              state.releasePreview = null;
+              if (res.data?.liveUrl) state.liveUrl = res.data.liveUrl;
+            }
           }
         } catch (err) {
           state.error = err.message;
         }
         state.busy = "";
-        await refresh();
+        await refresh(entry === "taptap_play_publish" || entry === "taptap_play_release" || entry === "taptap_play_recommend");
       }
 
       const btn = (key, label, variant = "secondary", disabled = false) =>
@@ -249,13 +295,43 @@
 
         const activePreviewUrl = state.previewUrl || s.preview?.url || "";
         const activeWorkbenchUrl = state.workbenchUrl || s.preview?.workbench || "";
+        const remote = s.remote || null;
+        const activeLiveUrl = remote?.liveUrl || state.liveUrl || s.game?.url || "";
+        const activeTestUrl = remote?.testUrl || state.testUrl || "";
+        const latestSnap = remote?.latestSnapshot || null;
+        const latestCheck = remote?.latestCheck || null;
+        const canPrepareRelease = Boolean(
+          s.signedIn && s.game?.id && latestSnap && latestCheck === "passed" &&
+          latestSnap !== remote?.liveSnapshot && latestSnap !== remote?.candidateSnapshot
+        );
+        const checkTone = latestCheck === "passed" ? "good" : latestCheck === "rejected" ? "bad" : "neutral";
         const kvRows = [
           `<dt>${esc(t.account)}</dt><dd>${esc(s.signedIn ? (s.account?.name ? `${t.signedIn} (${s.account.name})` : t.signedIn) : t.notSignedIn)}</dd>`,
           `<dt>${esc(t.exportFolder)}</dt><dd>${esc(s.exported ? `${t.exported} (${s.out}/)` : t.notExported)}</dd>`,
-          s.game?.url ? `<dt>${esc(t.liveLink)}</dt><dd class="mono">${esc(s.game.url)}</dd>` : "",
-          state.testUrl ? `<dt>${esc(t.testLink)}</dt><dd class="mono">${esc(state.testUrl)}</dd>` : "",
+          latestSnap ? `<dt>${esc(t.latestSnapshot)}</dt><dd class="mono">${esc(latestSnap)} <omg-badge tone="${checkTone}">${esc(latestCheck || "pending")}${remote?.latestStage ? ` · ${esc(remote.latestStage)}` : ""}</omg-badge></dd>` : "",
+          activeLiveUrl ? `<dt>${esc(t.liveLink)}</dt><dd class="mono">${esc(activeLiveUrl)}</dd>` : "",
+          activeTestUrl ? `<dt>${esc(t.testLink)}</dt><dd class="mono">${esc(activeTestUrl)}</dd>` : "",
           previewRunning && activePreviewUrl ? `<dt>${esc(t.previewUrl)}</dt><dd class="mono">${esc(activePreviewUrl)}</dd>` : "",
         ].filter(Boolean).join("");
+
+        const releaseSection = (s.signedIn && s.game?.id)
+          ? `<omg-section heading="${esc(t.releaseHeading)}" description="${esc(t.releaseDesc)}">
+              <omg-stack direction="column">
+                ${activeLiveUrl ? `<omg-banner tone="good">${esc(activeLiveUrl)}</omg-banner>` : ""}
+                ${latestSnap && latestCheck && latestCheck !== "passed" && latestCheck !== "rejected" ? `<p class="hint">${esc(t.waitingCheck)}</p>` : ""}
+                ${state.releasePreview ? `<omg-banner tone="info">${esc(t.releaseConfirmBanner.replace("{snap}", state.releasePreview.snapshot))}${state.releasePreview.summary ? ` ${esc(state.releasePreview.summary)}` : ""}</omg-banner>` : ""}
+                <omg-stack direction="row" wrap>
+                  ${state.releasePreview
+                    ? `${btn("confirm-release", t.confirmReleaseBtn, "primary")}${btn("cancel-release", t.cancelReleaseBtn)}`
+                    : (canPrepareRelease ? btn("preview-release", t.previewReleaseBtn, "primary") : "")}
+                  ${activeLiveUrl ? btn("copy-live", state.copiedKey === "copy-live" ? t.copied : t.copyLiveLink, state.releasePreview || canPrepareRelease ? "secondary" : "primary") : ""}
+                  ${activeLiveUrl && !remote?.recommended ? btn("recommend-apply", t.applyRecommendBtn) : ""}
+                  ${activeLiveUrl ? btn("recommend-status", t.recommendStatusBtn) : ""}
+                  ${btn("check-remote", t.checkRemoteBtn)}
+                </omg-stack>
+              </omg-stack>
+            </omg-section>`
+          : "";
 
         root.innerHTML = `
           ${errBanner}
@@ -276,11 +352,12 @@
                 ${previewRunning && activePreviewUrl ? btn("copy-preview", state.copiedKey === "copy-preview" ? t.copied : t.copyPreview, "primary") : ""}
                 ${previewRunning && activeWorkbenchUrl ? btn("copy-workbench", state.copiedKey === "copy-workbench" ? t.copied : t.copyWorkbench) : ""}
                 ${btn("publish", t.publishBtn, previewRunning ? "secondary" : "primary", !s.cliReady || !s.signedIn)}
-                ${state.testUrl ? btn("copy-test", state.copiedKey === "copy-test" ? t.copied : t.copyTestLink) : ""}
+                ${activeTestUrl ? btn("copy-test", state.copiedKey === "copy-test" ? t.copied : t.copyTestLink) : ""}
                 ${btn("refresh", t.refresh)}
               </omg-stack>
             </omg-stack>
           </omg-section>
+          ${releaseSection}
           <omg-section heading="${esc(t.statusHeading)}">
             <dl class="omg-kv">${kvRows}</dl>
           </omg-section>
@@ -310,8 +387,24 @@
         else if (key === "copy-terms") await copyWithFeedback(key, state.status?.termsUrl);
         else if (key === "copy-preview") await copyWithFeedback(key, state.previewUrl || state.status?.preview?.url);
         else if (key === "copy-workbench") await copyWithFeedback(key, state.workbenchUrl || state.status?.preview?.workbench);
-        else if (key === "copy-test") await copyWithFeedback(key, state.testUrl);
-        else if (key === "refresh") await refresh();
+        else if (key === "copy-test") await copyWithFeedback(key, state.status?.remote?.testUrl || state.testUrl);
+        else if (key === "copy-live") await copyWithFeedback(key, state.status?.remote?.liveUrl || state.liveUrl || state.status?.game?.url);
+        else if (key === "refresh") await refresh(false);
+        else if (key === "check-remote") await refresh(true);
+        else if (key === "preview-release") {
+          const snap = state.status?.remote?.latestSnapshot;
+          if (snap) await runAction(key, "taptap_play_release", { snapshot: snap });
+        } else if (key === "confirm-release" && state.releasePreview) {
+          await runAction(key, "taptap_play_release", {
+            snapshot: state.releasePreview.snapshot,
+            confirm: state.releasePreview.snapshot,
+            expected: state.releasePreview.expected,
+          });
+        } else if (key === "cancel-release") {
+          state.releasePreview = null;
+          draw();
+        } else if (key === "recommend-apply") await runAction(key, "taptap_play_recommend", { action: "apply" });
+        else if (key === "recommend-status") await runAction(key, "taptap_play_recommend", { action: "status" });
         else if (key === "export") await runAction(key, "taptap_play_export");
         else if (key === "check") await runAction(key, "taptap_play_check");
         else if (key === "start-preview") await runAction(key, "taptap_play_preview", { action: "start" });
