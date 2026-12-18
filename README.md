@@ -4,7 +4,7 @@ An [OhMyGame](https://ohmygame.ai) plugin that exports HTML5 games into [TapTap 
 
 ## Features
 
-- **Automatic OhMyGame Credit Watermark**: Injects the OhMyGame logo + `Made with OhMyGame` pill in the bottom-left corner (configurable corner & opacity):
+- **Built-in OhMyGame Credit Watermark**: Always embeds the OhMyGame logo + `Made with OhMyGame` pill in the bottom-left corner:
   - Strictly brand-only credit (no URLs, domains, QR codes, or external promotion CTAs that trigger TapTap Play red-line rejections).
   - Non-interactive (`pointer-events: none; user-select: none`) and `>= 11px` font size so it never interferes with gameplay or triggers `taptap-play quality` tap-target / tiny-text warnings.
   - Dynamically tracks TapTap Play host `safe` area messages (`--omg-taptap-safe-bottom`, `--omg-taptap-safe-top`, `--omg-taptap-safe-right`) and `env(safe-area-inset-*)`.

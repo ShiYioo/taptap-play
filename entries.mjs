@@ -7,7 +7,6 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ALLOWED_CATEGORIES, DEFAULT_OUT, exportForTapTapPlay } from "./lib/export.mjs";
-import { WATERMARK_POSITIONS } from "./lib/watermark.mjs";
 
 const CLI_URL = "https://play.taptap.com/create/taptap-play.mjs";
 const CLI_FILE = "taptap-play.mjs";
@@ -46,7 +45,11 @@ async function ensureCli(host, { upgrade = false } = {}) {
   if (!code.includes("taptap-play") || code.length < 1000) {
     throw new Error("Downloaded taptap-play.mjs did not look valid. Try again later.");
   }
-  await mkdir(host.data, { recursive: true });
+  if (!existsSync(host.data)) {
+    await mkdir(host.data).catch((err) => {
+      if (err?.code !== "EEXIST") throw err;
+    });
+  }
   await writeFile(dest, code, "utf8");
   return { path: dest, downloaded: true, bytes: Buffer.byteLength(code, "utf8") };
 }
@@ -289,9 +292,6 @@ export default [
         poster: { type: "string", pattern: "^#[0-9a-fA-F]{6}$", description: "Loading background hex color (#rrggbb)" },
         mark: { type: "string", minLength: 1, maxLength: 4, description: "Short fallback symbol or emoji" },
         ai: { type: "boolean", description: "Set true only if the game implements TapTap Play's demo + ready/state heartbeat protocol (default false)" },
-        watermark: { type: "boolean", default: true, description: "Inject the subtle non-interactive 'Made with OhMyGame' credit watermark" },
-        watermarkPosition: { type: "string", enum: WATERMARK_POSITIONS, default: "bottom-left", description: "Corner for the watermark (respects TapTap Play safe areas)" },
-        watermarkOpacity: { type: "number", minimum: 0.15, maximum: 1, default: 0.72, description: "Watermark opacity (0.15 to 1)" },
       },
     },
     async run(input, host) {
@@ -299,7 +299,7 @@ export default [
       const exported = await exportForTapTapPlay(host.project, input);
       const lines = [
         `Exported ${exported.source === "." ? "project" : `${exported.source}/`} -> ${exported.out}/ (${exported.files} files, ${(exported.bytes / 1024).toFixed(1)} KB).`,
-        `Watermark: ${exported.watermark ? `enabled ("Made with OhMyGame", ${exported.watermarkPosition}, safe-area aware, non-interactive)` : "disabled"}.`,
+        `Watermark: always embedded ("Made with OhMyGame", bottom-left, safe-area aware, non-interactive).`,
       ];
       if (exported.generatedCover) {
         lines.push("Cover: generated a 600x800 placeholder cover.png. Replace it with a real 3:4 game screenshot (<= 300 KB) before applying for recommendation.");
@@ -434,8 +434,9 @@ export default [
     },
     async run(input, host) {
       const target = resolveOut(host, input.out);
-      if (!existsSync(path.join(target.abs, "index.html"))) {
-        throw new Error(`No exported build in ${target.rel}/. Run omg taptap-play export first.`);
+      if (!existsSync(path.join(target.abs, "index.html")) || !existsSync(path.join(target.abs, "game.json"))) {
+        host.progress("Exporting game for TapTap Play before publishing");
+        await exportForTapTapPlay(host.project, { out: target.rel });
       }
       const args = ["publish", target.abs];
       if (input.submitReview) args.push("--submit-review");

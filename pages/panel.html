@@ -28,21 +28,16 @@
           refresh: "Refresh",
           termsNotice: "Accept TapTap Play creator terms in your browser before publishing:",
           copyTerms: "Copy Terms Link",
-          exportHeading: "Export & Watermark",
-          exportDesc: "Builds .ohmygame/build/taptap-play/ with a subtle non-interactive \"Made with OhMyGame\" credit watermark and TapTap Play sandbox adapter.",
-          watermarkLabel: "Include \"Made with OhMyGame\" watermark",
-          positionLabel: "Watermark corner",
-          posBottomLeft: "Bottom left (Recommended)",
-          posBottomRight: "Bottom right",
-          posTopLeft: "Top left (below 52px bar)",
-          posTopRight: "Top right (below 52px bar)",
+          exportHeading: "Export Build",
+          exportDesc: "Builds .ohmygame/build/taptap-play/ with the TapTap Play sandbox adapter and the built-in \"Made with OhMyGame\" credit watermark.",
           exportBtn: "Export Build",
           checkBtn: "Run Preflight Check",
           previewHeading: "Local Sandbox Preview & Publish",
-          previewDesc: "Test inside TapTap Play's production sandbox before uploading a test build.",
+          previewDesc: "Test inside TapTap Play's production sandbox, or upload directly as a test build (auto-exports if needed).",
           startPreview: "Start Preview",
           stopPreview: "Stop Preview",
           publishBtn: "Publish Test Build",
+          copyTestLink: "Copy Test Link",
           statusHeading: "Status",
           account: "Account",
           signedIn: "Signed in",
@@ -70,21 +65,16 @@
           refresh: "刷新状态",
           termsNotice: "首次发布前需在浏览器同意 TapTap Play 创作者条款：",
           copyTerms: "复制条款链接",
-          exportHeading: "导出与 OhMyGame 水印",
-          exportDesc: "导出到 .ohmygame/build/taptap-play/，自动注入低调不可点击的 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
-          watermarkLabel: "注入 \"Made with OhMyGame\" 署名水印",
-          positionLabel: "水印位置",
-          posBottomLeft: "左下角（推荐）",
-          posBottomRight: "右下角",
-          posTopLeft: "左上角（避开顶部 52px 栏）",
-          posTopRight: "右上角（避开顶部 52px 栏）",
+          exportHeading: "导出构建包",
+          exportDesc: "导出到 .ohmygame/build/taptap-play/，默认内置 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
           exportBtn: "导出构建包",
           checkBtn: "运行官方预检",
           previewHeading: "本地沙箱预览与发布",
-          previewDesc: "先在 TapTap Play 线上同款沙箱中试玩，再上传测试版链接。",
+          previewDesc: "可在 TapTap Play 线上同款沙箱中试玩，或直接上传测试版（未导出时会自动先导出）。",
           startPreview: "启动沙箱预览",
           stopPreview: "停止预览",
           publishBtn: "上传测试版",
+          copyTestLink: "复制测试链接",
           statusHeading: "当前状态",
           account: "账号",
           signedIn: "已登录",
@@ -112,8 +102,6 @@
         userCode: "",
         previewUrl: "",
         testUrl: "",
-        watermark: true,
-        watermarkPosition: "bottom-left",
         copied: false,
       };
 
@@ -167,8 +155,6 @@
           game: s.game,
           previewUrl: state.previewUrl || null,
           testUrl: state.testUrl || null,
-          watermark: state.watermark,
-          watermarkPosition: state.watermarkPosition,
         });
       }
 
@@ -245,24 +231,16 @@
           ${termsBanner}
           ${setupBlock}
           <omg-section heading="${esc(t.exportHeading)}" description="${esc(t.exportDesc)}">
-            <omg-stack direction="column">
-              <omg-switch id="watermark" label="${esc(t.watermarkLabel)}"${state.watermark ? " checked" : ""}></omg-switch>
-              <omg-select id="position" label="${esc(t.positionLabel)}" value="${esc(state.watermarkPosition)}">
-                <option value="bottom-left">${esc(t.posBottomLeft)}</option>
-                <option value="bottom-right">${esc(t.posBottomRight)}</option>
-                <option value="top-left">${esc(t.posTopLeft)}</option>
-                <option value="top-right">${esc(t.posTopRight)}</option>
-              </omg-select>
-              <omg-stack direction="row" wrap>
-                ${btn("export", t.exportBtn, "primary")}
-                ${btn("check", t.checkBtn, "secondary", !s.exported || !s.cliReady)}
-              </omg-stack>
+            <omg-stack direction="row" wrap>
+              ${btn("export", t.exportBtn, "primary")}
+              ${btn("check", t.checkBtn, "secondary", !s.exported || !s.cliReady)}
             </omg-stack>
           </omg-section>
           <omg-section heading="${esc(t.previewHeading)}" description="${esc(t.previewDesc)}">
             <omg-stack direction="row" wrap>
               ${previewRunning ? btn("stop-preview", t.stopPreview) : btn("start-preview", t.startPreview, "secondary", !s.exported || !s.cliReady)}
-              ${btn("publish", t.publishBtn, "primary", !s.exported || !s.cliReady || !s.signedIn)}
+              ${btn("publish", t.publishBtn, "primary", !s.cliReady || !s.signedIn)}
+              ${state.testUrl ? btn("copy-test", t.copyTestLink) : ""}
               ${btn("refresh", t.refresh)}
             </omg-stack>
           </omg-section>
@@ -272,17 +250,6 @@
           ${state.log ? `<omg-section heading="${esc(t.output)}"><omg-log>${esc(state.log)}</omg-log></omg-section>` : ""}
         `;
       }
-
-      root.addEventListener("change", (event) => {
-        const target = event.target;
-        if (target?.id === "watermark") {
-          state.watermark = Boolean(target.checked);
-          publishPanelState();
-        } else if (target?.id === "position") {
-          state.watermarkPosition = target.value || "bottom-left";
-          publishPanelState();
-        }
-      });
 
       root.addEventListener("click", async (event) => {
         const key = event.target?.closest?.("[data-key]")?.dataset?.key;
@@ -296,13 +263,11 @@
           setTimeout(() => { state.copied = false; draw(); }, 1500);
         } else if (key === "copy-terms" && state.status?.termsUrl) {
           await omg.copy(state.status.termsUrl);
+        } else if (key === "copy-test" && state.testUrl) {
+          await omg.copy(state.testUrl);
         } else if (key === "refresh") await refresh();
-        else if (key === "export") {
-          await runAction(key, "taptap_play_export", {
-            watermark: state.watermark,
-            watermarkPosition: state.watermarkPosition,
-          });
-        } else if (key === "check") await runAction(key, "taptap_play_check");
+        else if (key === "export") await runAction(key, "taptap_play_export");
+        else if (key === "check") await runAction(key, "taptap_play_check");
         else if (key === "start-preview") await runAction(key, "taptap_play_preview", { action: "start" });
         else if (key === "stop-preview") await runAction(key, "taptap_play_preview", { action: "stop" });
         else if (key === "publish") await runAction(key, "taptap_play_publish");

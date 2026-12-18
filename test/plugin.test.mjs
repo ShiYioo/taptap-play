@@ -43,8 +43,8 @@ test("login entry returns verifyUrl when CLI outputs ok:true with status:pending
   }
 });
 
-test("watermark adapter avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
-  const code = buildAdapterScript({ watermark: true, position: "bottom-left", opacity: 0.72 });
+test("watermark adapter is mandatory, avoids external URLs, keeps text >= 11px, and uses feedStore shim", () => {
+  const code = buildAdapterScript();
   assert.match(code, /Made with OhMyGame/);
   assert.match(code, /pointer-events:none/);
   assert.match(code, /font-size:11\.5px/);
@@ -102,8 +102,9 @@ test("exportForTapTapPlay exports game, injects watermark, preserves .taptap-pla
     // Simulate a linked TapTap Play game and verify re-export preserves .taptap-play.json.
     const linkContent = JSON.stringify({ game: "abc123", url: "https://play.taptap.com/p/abc123-star-hopper" });
     writeFileSync(path.join(first.outAbs, ".taptap-play.json"), linkContent);
-    const second = await exportForTapTapPlay(dir, { watermarkPosition: "bottom-right" });
+    const second = await exportForTapTapPlay(dir);
     assert.equal(second.linkedGame, true);
+    assert.equal(second.watermark, true);
     assert.equal(readFileSync(path.join(second.outAbs, ".taptap-play.json"), "utf8"), linkContent);
 
     // If a local taptap-play.mjs exists beside the repo (during CI/dev verification), run real check --json!
@@ -119,5 +120,41 @@ test("exportForTapTapPlay exports game, injects watermark, preserves .taptap-pla
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("exportForTapTapPlay succeeds under Node --permission when parent directory is unreadable", () => {
+  const parent = mkdtempSync(path.join(os.tmpdir(), "omg-restricted-parent-"));
+  const project = path.join(parent, "nested-game");
+  try {
+    mkdirSync(path.join(project, "assets"), { recursive: true });
+    writeFileSync(path.join(project, "index.html"), "<!doctype html><html><head><title>Nested</title></head><body><canvas></canvas></body></html>");
+    writeFileSync(path.join(project, "assets", "data.json"), JSON.stringify({ ok: true }));
+    writeFileSync(path.join(project, "cover.png"), makePlaceholderCoverPng("#112233", 60, 80));
+
+    // Replicates OhMyGame's exact Node --permission sandbox: only plugin root and project root are granted; parent is NOT.
+    const exportModUrl = new URL("../lib/export.mjs", import.meta.url).href;
+    const out = execFileSync(
+      process.execPath,
+      [
+        "--permission",
+        `--allow-fs-read=${PLUGIN_ROOT}`,
+        `--allow-fs-read=${project}`,
+        `--allow-fs-write=${project}`,
+        "--input-type=module",
+        "-e",
+        `import { exportForTapTapPlay } from ${JSON.stringify(exportModUrl)};
+         const res = await exportForTapTapPlay(${JSON.stringify(project)});
+         console.log(JSON.stringify({ ok: true, files: res.files, watermark: res.watermark, cover: res.cover }));`,
+      ],
+      { encoding: "utf8" },
+    );
+    const parsed = JSON.parse(out.trim());
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.watermark, true);
+    assert.equal(parsed.cover, "cover.png");
+    assert.ok(existsSync(path.join(project, ".ohmygame", "build", "taptap-play", "assets", "data.json")));
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
   }
 });
