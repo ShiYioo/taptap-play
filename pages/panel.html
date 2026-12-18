@@ -28,6 +28,7 @@
           refresh: "Refresh",
           termsNotice: "Accept TapTap Play creator terms in your browser before publishing:",
           copyTerms: "Copy Terms Link",
+          skippedNotice: "Some files were skipped during export due to TapTap Play limits (they will 404 in preview — compress >8 MiB models/assets or fix paths):",
           exportHeading: "Export Build",
           exportDesc: "Builds .ohmygame/build/taptap-play/ with the TapTap Play sandbox adapter and the built-in \"Made with OhMyGame\" credit watermark.",
           exportBtn: "Export Build",
@@ -67,6 +68,7 @@
           refresh: "刷新状态",
           termsNotice: "首次发布前需在浏览器同意 TapTap Play 创作者条款：",
           copyTerms: "复制条款链接",
+          skippedNotice: "以下文件因超过/不符合 TapTap Play 限制在导出时被跳过（预览会 404，请压缩 >8 MiB 模型或修复文件名后重新导出）：",
           exportHeading: "导出构建包",
           exportDesc: "导出到 .ohmygame/build/taptap-play/，默认内置 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
           exportBtn: "导出构建包",
@@ -107,6 +109,7 @@
         previewUrl: "",
         workbenchUrl: "",
         testUrl: "",
+        skipped: [],
         copiedKey: "",
       };
 
@@ -181,6 +184,9 @@
             state.verifyUrl = res.data.verifyUrl;
             state.userCode = res.data.userCode ?? "";
           }
+          if (entry === "taptap_play_export") {
+            state.skipped = Array.isArray(res.data?.skipped) ? res.data.skipped : [];
+          }
           if (entry === "taptap_play_preview") {
             state.previewUrl = res.data?.url ?? "";
             state.workbenchUrl = res.data?.workbench ?? "";
@@ -215,6 +221,9 @@
         const errBanner = state.error ? `<omg-banner tone="bad" role="alert">${esc(state.error)}</omg-banner>` : "";
         const termsBanner = s.termsUrl
           ? `<omg-banner tone="warning">${esc(t.termsNotice)} <span class="mono">${esc(s.termsUrl)}</span> ${btn("copy-terms", t.copyTerms)}</omg-banner>`
+          : "";
+        const skippedBanner = state.skipped.length
+          ? `<omg-banner tone="warning">${esc(t.skippedNotice)}<br/>${state.skipped.slice(0, 10).map((item) => `<span class="mono">${esc(item.path)} (${esc(item.reason)})</span>`).join("<br/>")}</omg-banner>`
           : "";
 
         const setupBlock = (!s.cliReady || !s.signedIn)
@@ -251,6 +260,7 @@
         root.innerHTML = `
           ${errBanner}
           ${termsBanner}
+          ${skippedBanner}
           ${setupBlock}
           <omg-section heading="${esc(t.exportHeading)}" description="${esc(t.exportDesc)}">
             <omg-stack direction="row" wrap>

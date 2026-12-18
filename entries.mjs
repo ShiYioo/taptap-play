@@ -314,7 +314,11 @@ export default [
         lines.push("Cover: generated a 600x800 placeholder cover.png. Replace it with a real 3:4 game screenshot (<= 300 KB) before applying for recommendation.");
       }
       if (exported.skipped.length) {
-        lines.push(`Skipped ${exported.skipped.length} non-compliant file(s): ${exported.skipped.slice(0, 5).map((s) => `${s.path} (${s.reason})`).join(", ")}${exported.skipped.length > 5 ? "…" : ""}.`);
+        lines.push(`WARNING: Skipped ${exported.skipped.length} file(s) blocked by TapTap Play limits (they will 404 in preview unless fixed/compressed):`);
+        for (const item of exported.skipped.slice(0, 20)) {
+          lines.push(`  - ${item.path}: ${item.reason}`);
+        }
+        if (exported.skipped.length > 20) lines.push(`  … and ${exported.skipped.length - 20} more.`);
       }
 
       let checkResult = null;
