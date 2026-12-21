@@ -96,6 +96,7 @@ test("exportForTapTapPlay exports game, injects watermark, preserves .taptap-pla
     assert.ok(existsSync(path.join(first.outAbs, "game.json")));
     assert.ok(existsSync(path.join(first.outAbs, "cover.png")));
     assert.ok(existsSync(path.join(first.outAbs, "locales", "en.json")));
+    assert.ok(existsSync(path.join(first.outAbs, "locales", "zh-CN.json")));
     assert.ok(!existsSync(path.join(first.outAbs, "ohmygame.json")));
     assert.ok(!existsSync(path.join(first.outAbs, "README.md")));
 

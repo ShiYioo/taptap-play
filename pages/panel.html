@@ -26,8 +26,8 @@
           copyLink: "Copy Link",
           copied: "Copied",
           refresh: "Refresh",
-          termsNotice: "Accept TapTap Play creator terms in your browser before publishing:",
-          copyTerms: "Copy Terms Link",
+          termsNotice: "Accept TapTap Play Creator Terms at https://play.taptap.com/works (My community games) before publishing:",
+          copyTerms: "Copy Works Link",
           skippedNotice: "Some files were skipped during export due to TapTap Play limits (they will 404 in preview — compress >8 MiB models/assets or fix paths):",
           exportHeading: "Export Build",
           exportDesc: "Builds .ohmygame/build/taptap-play/ with the TapTap Play sandbox adapter and the built-in \"Made with OhMyGame\" credit watermark.",
@@ -78,8 +78,8 @@
           copyLink: "复制链接",
           copied: "已复制",
           refresh: "刷新状态",
-          termsNotice: "首次发布前需在浏览器同意 TapTap Play 创作者条款：",
-          copyTerms: "复制条款链接",
+          termsNotice: "首次发布前请登录 https://play.taptap.com/works（我的作品）点击同意创作者条款：",
+          copyTerms: "复制作品页链接",
           skippedNotice: "以下文件因超过/不符合 TapTap Play 限制在导出时被跳过（预览会 404，请压缩 >8 MiB 模型或修复文件名后重新导出）：",
           exportHeading: "导出构建包",
           exportDesc: "导出到 .ohmygame/build/taptap-play/，默认内置 \"Made with OhMyGame\" 署名水印与 TapTap Play 沙箱适配层。",
@@ -266,7 +266,7 @@
         const previewRunning = s.preview?.status === "running";
         const errBanner = state.error ? `<omg-banner tone="bad" role="alert">${esc(state.error)}</omg-banner>` : "";
         const termsBanner = s.termsUrl
-          ? `<omg-banner tone="warning">${esc(t.termsNotice)} <span class="mono">${esc(s.termsUrl)}</span> ${btn("copy-terms", t.copyTerms)}</omg-banner>`
+          ? `<omg-banner tone="warning">${esc(t.termsNotice)} ${btn("copy-terms", state.copiedKey === "copy-terms" ? t.copied : t.copyTerms)}</omg-banner>`
           : "";
         const skippedBanner = state.skipped.length
           ? `<omg-banner tone="warning">${esc(t.skippedNotice)}<br/>${state.skipped.slice(0, 10).map((item) => `<span class="mono">${esc(item.path)} (${esc(item.reason)})</span>`).join("<br/>")}</omg-banner>`
@@ -384,7 +384,7 @@
         if (key === "prepare") await runAction(key, "taptap_play_prepare");
         else if (key === "login") await runAction(key, "taptap_play_login", { waitForApproval: false });
         else if (key === "copy-verify") await copyWithFeedback(key, state.verifyUrl);
-        else if (key === "copy-terms") await copyWithFeedback(key, state.status?.termsUrl);
+        else if (key === "copy-terms") await copyWithFeedback(key, "https://play.taptap.com/works");
         else if (key === "copy-preview") await copyWithFeedback(key, state.previewUrl || state.status?.preview?.url);
         else if (key === "copy-workbench") await copyWithFeedback(key, state.workbenchUrl || state.status?.preview?.workbench);
         else if (key === "copy-test") await copyWithFeedback(key, state.status?.remote?.testUrl || state.testUrl);

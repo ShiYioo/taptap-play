@@ -102,8 +102,8 @@ function explainCliFailure(res, fallback) {
   if (j?.error === "authorization_pending" && j.verifyUrl) {
     return `Sign in required: open ${j.verifyUrl} in your browser (code: ${j.userCode ?? ""}) and approve, then run this command again.${formatNext(j.next)}`;
   }
-  if ((j?.error === "terms_required" || j?.error === "terms_outdated") && j.url) {
-    return `Creator terms must be accepted first: open ${j.url} in your browser and accept, then run this command again.`;
+  if ((j?.error === "terms_required" || j?.error === "terms_outdated")) {
+    return `Creator terms must be accepted first: sign in at https://play.taptap.com/works (My community games) and accept the Creator Terms, then run this command again.${j.url ? ` (Terms text: ${j.url})` : ""}`;
   }
   if (j?.message) return `${j.message}${formatNext(j.next)}`;
   const tail = (res.stderr || res.stdout || "").trim().split("\n").slice(-8).join("\n");
@@ -200,8 +200,8 @@ export default [
           const remote = await runCli(host, ["status", target.abs], { timeoutMs: 30_000 }).catch(() => undefined);
           if (remote?.json?.ok) {
             const r = remote.json;
-            const liveUrl = r.liveLink?.url ?? r.game?.latestUrl ?? null;
-            const liveSnapshot = r.liveLink?.snapshot ?? r.game?.live ?? null;
+            const liveUrl = r.liveLink?.url ?? r.game?.community?.url ?? r.game?.latestUrl ?? null;
+            const liveSnapshot = r.liveLink?.snapshot ?? r.game?.community?.snapshot ?? r.game?.live ?? null;
             const testUrl = r.testBuild?.url ?? null;
             const latestSnapshot = r.latest?.id ?? r.testBuild?.snapshot ?? null;
             const latestCheck = r.latest?.check ?? null;
@@ -490,7 +490,8 @@ export default [
         `Uploaded snapshot ${j.snapshot?.id ?? j.snapshot ?? "unknown"} to TapTap Play.`,
       ];
       if (j.testBuild?.url) lines.push(`Test link: ${j.testBuild.url}`);
-      if (j.liveLink?.url) lines.push(`Current live link: ${j.liveLink.url}`);
+      const publicUrl = j.liveLink?.url ?? j.game?.community?.url ?? j.game?.latestUrl;
+      if (publicUrl) lines.push(`Public link: ${publicUrl}`);
       if (j.snapshot?.check) lines.push(`Check status: ${j.snapshot.check}${j.snapshot.progress?.stage ? ` (${j.snapshot.progress.stage})` : ""}.`);
       if (j.releasePreview) lines.push("Release preview is ready — confirm and run omg taptap-play release to make it live.");
       const nextText = formatNext(j.next);
@@ -545,16 +546,64 @@ export default [
   },
 
   {
+    name: "quality",
+    summary: "Run TapTap Play's local browser quality self-check and recommendation review rehearsal",
+    description:
+      "Plays the exported build in TapTap Play's local sandbox across mobile/desktop sizes and rehearses recommendation review gates (first-screen size, weak network, 4x CPU smoothness, safe area, takeover). Writes report.html and report.json under .xd-quality/ inside the export folder; never uploads anything.",
+    risk: "write",
+    scope: "project",
+    input: {
+      type: "object",
+      properties: {
+        out: outInput,
+        quick: { type: "boolean", default: false, description: "Fast check on the first two sizes (skips extended input and recommendation rehearsal)" },
+        size: { type: "string", description: "Optional viewport size(s), e.g. '390x844' or '390x844,1280x800'" },
+        duration: { type: "integer", minimum: 3, maximum: 120, description: "Playtest duration in seconds per size" },
+      },
+    },
+    async run(input, host) {
+      const target = resolveOut(host, input.out);
+      if (!existsSync(path.join(target.abs, "index.html"))) {
+        throw new Error(`No exported build in ${target.rel}/. Run omg taptap-play export first.`);
+      }
+      const args = ["quality", target.abs];
+      if (input.quick) args.push("--quick");
+      if (input.size) args.push("--size", input.size);
+      if (typeof input.duration === "number") args.push("--duration", String(input.duration));
+
+      host.progress(input.quick ? "Running TapTap Play quick quality self-check" : "Running TapTap Play quality & recommendation rehearsal");
+      const res = await runCli(host, args, { timeoutMs: 5 * MINUTE });
+      const j = res.json;
+      if (!j) throw new Error(explainCliFailure(res, "TapTap Play quality self-check failed."));
+      const obs = Array.isArray(j.observations) ? j.observations : [];
+      const reviewBlocks = obs.filter((o) => o.gate === "recommend" || o.level === "fix");
+      const lines = [
+        `Quality self-check completed for ${target.rel}/ (${obs.length} observation(s), ${reviewBlocks.length} fix/recommendation gate item(s)).`,
+      ];
+      for (const item of reviewBlocks.slice(0, 12)) {
+        lines.push(`- [${item.gate === "recommend" ? "RECOMMEND" : "FIX"}] ${item.id}: ${item.finding}${item.suggestion ? ` Suggestion: ${item.suggestion}` : ""}`);
+      }
+      if (reviewBlocks.length > 12) lines.push(`… and ${reviewBlocks.length - 12} more in .xd-quality/report.json.`);
+      return { text: lines.join("\n"), data: j };
+    },
+  },
+
+  {
     name: "recommend",
-    summary: "Apply for, check, withdraw, or leave the TapTap Play recommendation feed",
+    summary: "Apply for, check, reply to, recheck, withdraw, or leave the TapTap Play recommendation feed",
     risk: "public",
     scope: "project",
     positional: ["action"],
     input: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["status", "apply", "withdraw", "leave"], default: "status", description: "Recommendation action" },
+        action: { type: "string", enum: ["status", "apply", "reply", "recheck", "withdraw", "leave"], default: "status", description: "Recommendation action" },
         out: outInput,
+        snapshot: { type: "string", description: "Snapshot ID to submit for action=apply" },
+        replace: { type: "string", description: "Previous snapshot ID to replace in an active review for action=apply" },
+        thread: { type: "string", description: "Review thread ID for action=reply or action=recheck" },
+        round: { type: "integer", minimum: 1, description: "Current discussion round number for action=reply or action=recheck" },
+        message: { type: "string", minLength: 1, maxLength: 1000, description: "Reply or recheck evidence text (10-1000 chars for recheck)" },
         confirm: { type: "string", description: "Game ID confirmation required for action=leave" },
         pollSeconds: { type: "integer", minimum: 0, maximum: 600, description: "Optional seconds to poll for action=status" },
       },
@@ -562,7 +611,13 @@ export default [
     async run(input, host) {
       const target = resolveOut(host, input.out);
       const action = input.action ?? "status";
-      const args = ["recommend", action, "--dir", target.abs];
+      const args = ["recommend", action];
+      if ((action === "reply" || action === "recheck") && input.thread) args.push(input.thread);
+      args.push("--dir", target.abs);
+      if (action === "apply" && input.snapshot) args.push("--snapshot", input.snapshot);
+      if (action === "apply" && input.replace) args.push("--replace", input.replace);
+      if ((action === "reply" || action === "recheck") && typeof input.round === "number") args.push("--round", String(input.round));
+      if ((action === "reply" || action === "recheck") && input.message) args.push("--message", input.message);
       if (action === "leave" && input.confirm) args.push("--confirm", input.confirm);
       if (action === "status" && typeof input.pollSeconds === "number" && input.pollSeconds > 0) args.push("--wait", String(input.pollSeconds));
 
@@ -573,7 +628,7 @@ export default [
       const blocking = j.current?.blocking ?? (j.review?.rules ?? []).filter((r) => r.level === "block");
       if (Array.isArray(blocking) && blocking.length) {
         lines.push(`Blocking items (${blocking.length}):`);
-        for (const item of blocking) lines.push(`- ${item.id}: ${item.message}${item.fix ? ` Fix: ${item.fix}` : ""}`);
+        for (const item of blocking) lines.push(`- ${item.id}${item.thread ? ` [thread ${item.thread}]` : ""}: ${item.message}${item.fix ? ` Fix: ${item.fix}` : ""}`);
       }
       const nextText = formatNext(j.next);
       if (nextText) lines.push(nextText.trim());
